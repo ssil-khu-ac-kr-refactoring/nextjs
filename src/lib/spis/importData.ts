@@ -3,6 +3,7 @@ import 'server-only';
 import { Prisma } from '@/generated/prisma';
 import { parseWorkbookSheet } from '@/lib/spis/parseWorkbook';
 import { getSpisDataset, type SpisDatasetId } from '@/lib/spis/datasets';
+import { dmspEnvironmentId, dmspResultSignature } from '@/lib/spis/environmentIdentity';
 
 const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
 
@@ -177,6 +178,15 @@ export async function parseSpisImport(file: File, datasetId: SpisDatasetId) {
   } else if ([iriENKey, iriETKey, iriINKey, iriITKey].some(Boolean)) {
     throw new Error('IRI2016 columns cannot be imported into DMSP_ONLY. Select DMSP_IRI2016 instead.');
   }
+  // Legacy All_node workbooks can identify an environment with their explicit ENV column.
+  // Spatial DMSP-only CSVs without ENV/env_id must provide the full physical bin identity.
+  const hasDmspSpatialIdentity = Boolean(condSolarKey && kpKey && latKey && ltKey);
+  if (datasetId === 'DMSP_ONLY' && !envIdKey && !envKey && !hasDmspSpatialIdentity) {
+    for (const [key, label] of [
+      [condSolarKey, 'cond_Solar'], [kpKey, 'Kp'],
+      [latKey, 'lat_center/Lat'], [ltKey, 'ltime_center/LT'],
+    ] as const) if (!key) missingColumns.push(label);
+  }
   if (missingColumns.length > 0) throw new Error(`Missing required columns: ${missingColumns.join(', ')}`);
 
   const consumedKeys = new Set([
@@ -192,12 +202,19 @@ export async function parseSpisImport(file: File, datasetId: SpisDatasetId) {
   for (let index = 0; index < rows.length; index += 1) {
     const rowData = rows[index];
     const rowNumber = index + 2;
-    const envId = envIdKey ? toStringOrNull(rowData[envIdKey]) : null;
+    const suppliedEnvId = envIdKey ? toStringOrNull(rowData[envIdKey]) : null;
     const node0Mat = String(rowData[node0Key!] ?? '').trim();
     const node1Mat = node1Key ? String(rowData[node1Key] ?? '').trim() : '';
     const avPot = toNumber(rowData[potentialKey!]);
     const lt = ltKey ? toNumber(rowData[ltKey]) : null;
     const lat = latKey ? toNumber(rowData[latKey]) : null;
+    const condSolar = condSolarKey ? toStringOrNull(rowData[condSolarKey]) : null;
+    const kp = kpKey ? toStringOrNull(rowData[kpKey]) : null;
+    const generatedEnvId = datasetId === 'DMSP_ONLY' && hasDmspSpatialIdentity &&
+      condSolar !== null && kp !== null && lat !== null && lt !== null
+      ? dmspEnvironmentId({ condSolar, kp, lat, lt })
+      : null;
+    const envId = suppliedEnvId ?? generatedEnvId;
     let dn = dnKey ? normalizeDayNight(rowData[dnKey]) : null;
     if (!dn && lt !== null) dn = lt >= 6 && lt < 18 ? 'DAY' : 'NGT';
     const rowErrors: string[] = [];
@@ -207,6 +224,15 @@ export async function parseSpisImport(file: File, datasetId: SpisDatasetId) {
     if (lt !== null && (lt < 0 || lt >= 24)) rowErrors.push('LT must be in [0, 24)');
     if (lat !== null && (lat < -90 || lat > 90)) rowErrors.push('latitude must be in [-90, 90]');
     if (datasetId === 'DMSP_IRI2016' && !envId) rowErrors.push('env_id is missing');
+    if (datasetId === 'DMSP_ONLY' && hasDmspSpatialIdentity) {
+      if (!condSolar) rowErrors.push('cond_Solar is missing');
+      if (!kp) rowErrors.push('Kp is missing');
+      if (lat === null) rowErrors.push('lat_center is missing or invalid');
+      if (lt === null) rowErrors.push('ltime_center is missing or invalid');
+    }
+    if (datasetId === 'DMSP_ONLY' && !envId && !envKey) {
+      rowErrors.push('DMSP-only environment identity cannot be determined');
+    }
     const plasmaValues = {
       dmspEN: dmspENKey ? toNumber(rowData[dmspENKey]) : null,
       dmspET: dmspETKey ? toNumber(rowData[dmspETKey]) : null,
@@ -232,10 +258,12 @@ export async function parseSpisImport(file: File, datasetId: SpisDatasetId) {
     }
     const res = resKey ? String(rowData[resKey] ?? '').trim() || 'R0' : 'R0';
     const node = nodeKey ? parseNode(rowData[nodeKey]) : 0;
-    const env = envKey ? String(rowData[envKey] ?? '').trim() || envId || 'AUR' : envId || 'AUR';
+    // Preserve the legacy DMSP-only 'AUR' category; envId separately identifies its bin.
+    const fallbackEnv = datasetId === 'DMSP_ONLY' ? 'AUR' : envId || 'AUR';
+    const env = envKey ? String(rowData[envKey] ?? '').trim() || fallbackEnv : fallbackEnv;
     const signature = datasetId === 'DMSP_IRI2016'
       ? [envId, node0Mat].join('|')
-      : [env, node0Mat, node1Mat, res, node, dn, lt, lat].join('|');
+      : dmspResultSignature({ environment: envId ?? env, node0Mat, node1Mat, res, node, dn, form: formKey ? toStringOrNull(rowData[formKey]) : null });
     if (signatures.has(signature)) {
       if (errors.length < 50) errors.push(`Row ${rowNumber}: duplicate environment/material result.`);
       continue;
@@ -250,8 +278,8 @@ export async function parseSpisImport(file: File, datasetId: SpisDatasetId) {
     }
     payload.push({
       datasetId, envId, env, res, dn: dn!, node0Mat, node1Mat, node, avPot: avPot!, lt, lat,
-      condSolar: condSolarKey ? toStringOrNull(rowData[condSolarKey]) : null,
-      kp: kpKey ? toStringOrNull(rowData[kpKey]) : null,
+      condSolar,
+      kp,
       eN: eNKey ? toNumber(rowData[eNKey]) : null,
       eT: eTKey ? toNumber(rowData[eTKey]) : null,
       iN: iNKey ? toNumber(rowData[iNKey]) : null,
