@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import SpisDatasetImport from '@/components/spis/SpisDatasetImport';
 import { fetchSpisPotentials } from '@/lib/spis/dataApi';
+import { formatSpisKp } from '@/lib/spis/kpLabels';
 import type { SpisPotentialRow } from '@/lib/spis/types';
 
 interface NumericRange {
@@ -37,7 +38,15 @@ function formatNum(n: number): string {
   return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
 }
 
-function ChipList({ label, values }: { label: string; values: string[] }) {
+function ChipList({
+  label,
+  values,
+  formatValue = (value) => value,
+}: {
+  label: string;
+  values: string[];
+  formatValue?: (value: string) => string;
+}) {
   return (
     <div>
       <div className="text-xs font-semibold text-foreground/60 mb-1">
@@ -52,7 +61,7 @@ function ChipList({ label, values }: { label: string; values: string[] }) {
               key={v}
               className="inline-block px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-medium"
             >
-              {v}
+              {formatValue(v)}
             </span>
           ))}
         </div>
@@ -141,7 +150,7 @@ export default function SpisChargingDataSection() {
                   <ChipList label="재질 (Node0_Mat)" values={summary.materials} />
                   <ChipList label="저항 (RES)" values={summary.resistances} />
                   <ChipList label="태양조건 (condSolar)" values={summary.condSolars} />
-                  <ChipList label="Kp" values={summary.kps} />
+                  <ChipList label="Kp" values={summary.kps} formatValue={formatSpisKp} />
                   <ChipList label="type (form)" values={summary.forms} />
                 </div>
 

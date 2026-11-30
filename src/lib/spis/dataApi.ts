@@ -21,6 +21,7 @@ export interface SpisDatasetStatus {
   rowCount: number;
   actualRowCount: number;
   environmentCount: number;
+  unidentifiedEnvironmentRowCount?: number;
   materialCount: number;
   potentialMin: number | null;
   potentialMax: number | null;

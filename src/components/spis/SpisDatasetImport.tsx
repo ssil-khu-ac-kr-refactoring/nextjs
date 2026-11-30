@@ -99,6 +99,11 @@ export default function SpisDatasetImport({ onUpdated }: { onUpdated?: () => Pro
               {status.rowCount !== status.actualRowCount && (
                 <p className="mt-2 text-amber-700">Recorded count and actual count differ. Verify dataset integrity.</p>
               )}
+              {!!status.unidentifiedEnvironmentRowCount && (
+                <p className="mt-2 text-amber-700">
+                  환경 조건이 없거나 유효하지 않은 {status.unidentifiedEnvironmentRowCount.toLocaleString()}행은 환경 수에서 제외했습니다.
+                </p>
+              )}
             </div>
           ))}
         </div>

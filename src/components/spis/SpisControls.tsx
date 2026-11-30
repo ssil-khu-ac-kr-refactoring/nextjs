@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import type { SpisFilter, ViewMode } from "@/lib/spis/types";
 import { SPIS_DATASETS, type SpisDatasetId } from "@/lib/spis/datasets";
+import { formatSpisKp, SPIS_KP_LABEL_ORDER } from "@/lib/spis/kpLabels";
 
 interface SpisControlsProps {
   datasetId: SpisDatasetId;
@@ -47,25 +48,17 @@ const SOLAR_LABELS: Record<string, string> = {
   max: "max",
 };
 
-const KP_LABELS: Record<string, string> = {
-  "2lt4": "2 ~ 4",
-  "2 ~ 4": "2 ~ 4",
-  ge4: ">= 4",
-  ">= 4": ">= 4",
-};
-
 const SOLAR_ORDER = ["min", "max"];
-const KP_ORDER = ["2 ~ 4", ">= 4"];
 const NODE0_ORDER = ["Al", "Al2O3", "ALOX", "CERS", "Epoxy", "Gold", "KAPT"];
 
 function sortByDisplayOrder(
   values: string[],
-  labels: Record<string, string>,
   order: string[],
+  formatLabel: (value: string) => string = (value) => value,
 ): string[] {
   return [...values].sort((a, b) => {
-    const aLabel = labels[a] ?? a;
-    const bLabel = labels[b] ?? b;
+    const aLabel = formatLabel(a);
+    const bLabel = formatLabel(b);
     const aIndex = order.indexOf(aLabel);
     const bIndex = order.indexOf(bLabel);
     const aRank = aIndex === -1 ? Number.MAX_SAFE_INTEGER : aIndex;
@@ -89,9 +82,9 @@ export function SpisControls({
   showExperimentalViews = false,
 }: SpisControlsProps) {
   const set = (partial: Partial<SpisFilter>) => onChange({ ...filter, ...partial });
-  const solarOptions = sortByDisplayOrder(options.condSolar, SOLAR_LABELS, SOLAR_ORDER);
-  const kpOptions = sortByDisplayOrder(options.kp, KP_LABELS, KP_ORDER);
-  const node0Options = sortByDisplayOrder(options.node0, {}, NODE0_ORDER);
+  const solarOptions = sortByDisplayOrder(options.condSolar, SOLAR_ORDER, (code) => SOLAR_LABELS[code] ?? code);
+  const kpOptions = sortByDisplayOrder(options.kp, SPIS_KP_LABEL_ORDER, formatSpisKp);
+  const node0Options = sortByDisplayOrder(options.node0, NODE0_ORDER);
 
   return (
     <div className="w-full min-w-0 lg:w-80 lg:shrink-0 bg-card border-b lg:border-b-0 lg:border-r border-border flex flex-col h-auto lg:h-full overflow-visible lg:overflow-hidden">
@@ -194,7 +187,7 @@ export function SpisControls({
               <SelectTrigger className="min-h-11"><SelectValue placeholder="Kp 선택" /></SelectTrigger>
               <SelectContent>
                 {kpOptions.map((k) => (
-                  <SelectItem key={k} value={k}>{KP_LABELS[k] ?? k}</SelectItem>
+                  <SelectItem key={k} value={k}>{formatSpisKp(k)}</SelectItem>
                 ))}
               </SelectContent>
             </Select>

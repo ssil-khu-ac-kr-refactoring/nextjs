@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/api-auth';
 import { getSpisDataset, isSpisDatasetId } from '@/lib/spis/datasets';
+import { summarizeDmspEnvironmentGroups } from '@/lib/spis/dmspEnvironment';
 import { parseSpisImport } from '@/lib/spis/importData';
 
 export const runtime = 'nodejs';
@@ -9,12 +10,24 @@ export const runtime = 'nodejs';
 export async function GET() {
   const auth = await requireAdmin();
   if (!auth.ok) return auth.response;
-  const datasets = await prisma.spisDataset.findMany({
-    orderBy: { id: 'asc' },
-    include: { _count: { select: { potentials: true } } },
+  const groupDmspEnvironments = prisma.spisPotential.groupBy({
+    by: ['condSolar', 'kp', 'lat', 'lt'],
+    where: { datasetId: 'DMSP_ONLY' },
+    _count: { _all: true },
   });
+  const [datasets, dmspEnvironmentGroups] = await prisma.$transaction([
+    prisma.spisDataset.findMany({
+      orderBy: { id: 'asc' },
+      include: { _count: { select: { potentials: true } } },
+    }),
+    groupDmspEnvironments,
+  ], { isolationLevel: 'RepeatableRead' });
+
+  // Legacy DMSP rows can have null envId and metadata calculated from the fallback 'AUR'.
+  const dmspEnvironments = summarizeDmspEnvironmentGroups(dmspEnvironmentGroups);
   return NextResponse.json(datasets.map(({ _count, ...dataset }) => ({
     ...dataset,
+    ...(dataset.id === 'DMSP_ONLY' ? dmspEnvironments : {}),
     actualRowCount: _count.potentials,
   })));
 }
